@@ -52,41 +52,46 @@ class RelayClient
             App::instance()->log->debug('Nostr publish request: eventId='.$event->getId().' kind='.$event->getKind().' relays='.count($this->publishRelays));
         }
 
-        $relays = [];
-        foreach ($this->publishRelays as $url) {
-            $relays[] = new Relay($url);
-        }
-        $relaySet = new RelaySet();
-        $relaySet->setRelays($relays);
-        $relaySet->setMessage($message);
-
-        try {
-            $result = $relaySet->send();
-        } catch (\Throwable $e) {
-            $this->log->nostr('Publish error: '.$e->getMessage());
-            return 0;
-        }
-
-        if (App::instance()->config->get('system.debug')) {
-            App::instance()->log->debug('Nostr publish raw result: '.print_r($result, true));
-        }
-
         $ok = 0;
-        if (is_array($result)) {
-            foreach ($result as $url => $responses) {
-                foreach ((array) $responses as $resp) {
-                    if (is_array($resp) && isset($resp[0]) && $resp[0] === 'OK') {
-                        $ok++;
-                        break;
-                    }
+        foreach ($this->publishRelays as $relayUrl) {
+            try {
+                $relay = new Relay($relayUrl);
+                $relay->setMessage($message);
+                $result = $relay->send();
+
+                if (App::instance()->config->get('system.debug')) {
+                    App::instance()->log->debug('Nostr publish result: url='.$relayUrl.' result='.print_r($result, true));
                 }
+
+                if ($this->isPublishOk($result)) {
+                    $ok++;
+                }
+            } catch (\Throwable $e) {
+                $this->log->nostr('Publish error to '.$relayUrl.': '.$e->getMessage());
             }
         }
+
         $this->log->nostr(sprintf('Published event %s to %d/%d relays', $event->getId(), $ok, count($this->publishRelays)));
         if (App::instance()->config->get('system.debug')) {
             App::instance()->log->debug('Nostr publish result: eventId='.$event->getId().' okRelays='.$ok.' totalRelays='.count($this->publishRelays));
         }
         return $ok;
+    }
+
+    /**
+     * Check if a relay publish result indicates success.
+     * Handles various response formats from nostr-php Relay::send().
+     */
+    private function isPublishOk($result): bool
+    {
+        if (is_array($result)) {
+            foreach ($result as $item) {
+                if (is_array($item) && isset($item[0]) && $item[0] === 'OK') {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
