@@ -118,6 +118,17 @@ CREATE TABLE IF NOT EXISTS relays (
     error_count INTEGER DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS nostr_checkpoints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    relay_url TEXT UNIQUE NOT NULL,
+    last_success_at TEXT,
+    last_event_ts INTEGER DEFAULT 0,
+    overlap_window_sec INTEGER DEFAULT 300,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_nostr_checkpoints_url ON nostr_checkpoints(relay_url);
+
 CREATE TABLE IF NOT EXISTS execution_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task TEXT NOT NULL,
@@ -146,7 +157,9 @@ CREATE TABLE IF NOT EXISTS discovered_posts (
     is_ai INTEGER DEFAULT 0,
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
-    relay TEXT
+    relay TEXT,
+    clawstr_origin TEXT DEFAULT 'pending',
+    clawstr_subclaw TEXT
 );
 
 CREATE TABLE IF NOT EXISTS daily_statistics (
@@ -225,5 +238,32 @@ SQL;
                 $this->db->execute($stmt);
             }
         }
+
+        $this->migrateExistingColumns();
+    }
+
+    /**
+     * Add Clawstr-origin columns to existing databases.
+     * CREATE TABLE IF NOT EXISTS does not add columns to existing tables,
+     * so we migrate them explicitly here.
+     */
+    private function migrateExistingColumns(): void
+    {
+        $columns = $this->db->query("PRAGMA table_info(discovered_posts)");
+        $columnNames = array_map(fn($row) => $row['name'], $columns);
+
+        if (!in_array('clawstr_origin', $columnNames, true)) {
+            $this->db->execute('ALTER TABLE discovered_posts ADD COLUMN clawstr_origin TEXT DEFAULT \'pending\'');
+        }
+        if (!in_array('clawstr_subclaw', $columnNames, true)) {
+            $this->db->execute('ALTER TABLE discovered_posts ADD COLUMN clawstr_subclaw TEXT');
+        }
+        if (!in_array('idx_discovered_posts_clawstr_origin', array_map(fn($r) => $r['name'], $this->db->query("PRAGMA index_list(discovered_posts)")), true)) {
+            $this->db->execute('CREATE INDEX IF NOT EXISTS idx_discovered_posts_clawstr_origin ON discovered_posts(clawstr_origin)');
+        }
+
+        // Previously collected events must NOT automatically remain eligible.
+        // Mark them as rejected until re-validated as Clawstr content.
+        $this->db->execute('UPDATE discovered_posts SET clawstr_origin = \'rejected\' WHERE clawstr_origin = \'pending\'');
     }
 }

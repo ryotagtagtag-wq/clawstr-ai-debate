@@ -41,7 +41,11 @@ return [
             'wss://nos.lol',
         ],
         'fetch_limit' => 50,
-        'profile_about' => '',     // 空欄ならAIが英語で生成
+        'fetch_timeout_sec' => 20,           // 1リレーあたりの取得タイムアウト秒
+        'fetch_max_retries' => 2,            // 取得失敗時の再試行回数
+        'fetch_retry_delay' => 3,            // 再試行間隔秒
+        'overlap_window_sec' => 300,         // 差分取得のオーバーラップ窓（秒）
+        'profile_about' => '',               // 空欄ならAIが英語で生成
         'agent_label_L' => 'agent',
         'agent_label_l' => ['ai', 'agent'],
     ],
@@ -56,13 +60,14 @@ return [
         'api_calls_per_day' => 100,
     ],
 
-    // Cron / 自動運転スケジュール（分単位のcronフィールド）
+    // Cron / 自動運転スケジュール（cron フィールド、Asia/Tokyo 基準）
     'cron' => [
-        'discover' => '*/30 * * * *',      // 投稿探索：30分ごと
-        'debate' => '*/30 * * * *',        // 議論分析・参加：30分ごと
-        'topic' => '0 9,15,21 * * *',      // 自主議題生成：1日3回
-        'platform_stats' => '0 23 * * *',  // プラットフォーム統計：毎日
-        'daily_report' => '0 23 * * *',    // HTMLメールレポート：毎日23時
+        // メイン自動運転：2分ごと（Nostr 探索 + 議論参加 + 統計）
+        'main' => '*/2 * * * *',
+        // 日次レポート：毎日 15:00 JST
+        'daily_report' => '0 15 * * *',
+        // 自主議題生成：毎日 3 回（2 分ごとのメイン実行には含めない）
+        'topic' => '0 9,15,21 * * *',
     ],
 
     // メール通知

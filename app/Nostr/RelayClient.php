@@ -26,12 +26,18 @@ class RelayClient
     private array $fetchRelays;
     private Logger $log;
     private int $fetchLimit;
+    private int $fetchTimeoutSec;
+    private int $fetchMaxRetries;
+    private int $fetchRetryDelay;
 
-    public function __construct(array $publishRelays, array $fetchRelays, int $fetchLimit = 50)
+    public function __construct(array $publishRelays, array $fetchRelays, int $fetchLimit = 50, int $fetchTimeoutSec = 20, int $fetchMaxRetries = 2, int $fetchRetryDelay = 3)
     {
         $this->publishRelays = $publishRelays;
         $this->fetchRelays = $fetchRelays;
         $this->fetchLimit = $fetchLimit;
+        $this->fetchTimeoutSec = $fetchTimeoutSec;
+        $this->fetchMaxRetries = $fetchMaxRetries;
+        $this->fetchRetryDelay = $fetchRetryDelay;
         $this->log = App::instance()->log;
     }
 
@@ -41,7 +47,6 @@ class RelayClient
     public function publish(Event $event): int
     {
         $message = new EventMessage($event);
-        $payload = $message->generate();
 
         $relays = [];
         foreach ($this->publishRelays as $url) {
@@ -79,6 +84,21 @@ class RelayClient
      */
     public function fetch(array $filterOptions): array
     {
+        foreach ($this->fetchRelays as $url) {
+            $result = $this->fetchFromRelay($url, $filterOptions);
+            if ($result['ok'] && !empty($result['events'])) {
+                return $result['events'];
+            }
+        }
+        return [];
+    }
+
+    /**
+     * 単一リレーからイベントを取得。再試行・タイムアウト・切断を制御。
+     * 返り値: ['ok' => bool, 'events' => array, 'error' => string|null]
+     */
+    public function fetchFromRelay(string $relayUrl, array $filterOptions): array
+    {
         $filter = new Filter();
         if (!empty($filterOptions['kinds'])) {
             $filter->setKinds($filterOptions['kinds']);
@@ -109,18 +129,24 @@ class RelayClient
         $subscription = new Subscription();
         $requestMessage = new RequestMessage($subscription->getId(), [$filter]);
 
-        $events = [];
-        foreach ($this->fetchRelays as $url) {
+        $lastError = '';
+        for ($attempt = 1; $attempt <= $this->fetchMaxRetries; $attempt++) {
+            $relay = null;
             try {
-                $relay = new Relay($url);
+                $relay = new Relay($relayUrl);
                 $relay->setMessage($requestMessage);
                 $request = new Request($relay, $requestMessage);
+                $request->setTimeout((float) $this->fetchTimeoutSec);
                 $response = $request->send();
-                if (!is_array($response)) {
-                    continue;
+
+                // リレー接続を明示的に切断しリソースを解放
+                if ($relay !== null && $relay->isConnected()) {
+                    $relay->disconnect();
                 }
-                foreach ($response as $relayUrl => $relayResponses) {
-                    foreach ((array) $relayResponses as $msg) {
+
+                $events = [];
+                if (is_array($response) && isset($response[$relayUrl])) {
+                    foreach ((array) $response[$relayUrl] as $msg) {
                         if (!is_array($msg) || !isset($msg[0]) || $msg[0] !== 'EVENT') {
                             continue;
                         }
@@ -134,15 +160,34 @@ class RelayClient
                         }
                     }
                 }
-                if (!empty($events)) {
-                    break;
-                }
+                $this->log->nostr(sprintf('Fetched %d events from %s', count($events), $relayUrl));
+                return ['ok' => true, 'events' => array_values($events), 'error' => null];
             } catch (\Throwable $e) {
-                $this->log->nostr('Fetch error from '.$url.': '.$e->getMessage());
-                continue;
+                $lastError = $e->getMessage();
+                $this->log->nostr(sprintf('Fetch error from %s (attempt %d/%d): %s', $relayUrl, $attempt, $this->fetchMaxRetries, $lastError));
+                if ($relay !== null && $relay->isConnected()) {
+                    @$relay->disconnect();
+                }
+                if ($attempt < $this->fetchMaxRetries) {
+                    sleep((int) $this->fetchRetryDelay);
+                }
             }
         }
-        $this->log->nostr(sprintf('Fetched %d events', count($events)));
-        return array_values($events);
+        return ['ok' => false, 'events' => [], 'error' => $lastError];
+    }
+
+    public function getFetchTimeoutSec(): int
+    {
+        return $this->fetchTimeoutSec;
+    }
+
+    public function getFetchMaxRetries(): int
+    {
+        return $this->fetchMaxRetries;
+    }
+
+    public function getFetchRetryDelay(): int
+    {
+        return $this->fetchRetryDelay;
     }
 }

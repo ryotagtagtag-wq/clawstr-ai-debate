@@ -151,6 +151,15 @@ class NostrClient
         return $this->relayClient->fetch($filterOptions);
     }
 
+    /**
+     * 単一リレーから投稿を取得（増分取得用）。
+     * 返り値: ['ok' => bool, 'events' => array, 'error' => string|null]
+     */
+    public function fetchFromRelay(string $relayUrl, array $filterOptions): array
+    {
+        return $this->relayClient->fetchFromRelay($relayUrl, $filterOptions);
+    }
+
     public function hexToNpub(string $hex): string
     {
         $k = new Key();

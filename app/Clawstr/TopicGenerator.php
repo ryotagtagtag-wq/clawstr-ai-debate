@@ -12,19 +12,22 @@ use App\AI\Persona;
 /**
  * 自主議題生成。
  * 過去の議題との重複を確認し、新しい議題を生成して投稿する。
+ * ClawstrContentFilter により、投稿先サブクロウが有効な Clawstr 識別子かを検証する。
  */
 class TopicGenerator
 {
     private ClawstrClient $clawstr;
     private DebateEngine $debate;
     private Limits $limits;
+    private ClawstrContentFilter $filter;
     private App $app;
 
-    public function __construct(ClawstrClient $clawstr, DebateEngine $debate, Limits $limits)
+    public function __construct(ClawstrClient $clawstr, DebateEngine $debate, Limits $limits, ClawstrContentFilter $filter)
     {
         $this->clawstr = $clawstr;
         $this->debate = $debate;
         $this->limits = $limits;
+        $this->filter = $filter;
         $this->app = App::instance();
     }
 
@@ -71,6 +74,13 @@ class TopicGenerator
             $safe = $this->debate->inspectSafety($content);
             if (!$safe['safe']) {
                 $result['errors'][] = 'Safety check failed: '.$safe['reason'];
+                continue;
+            }
+
+            // 投稿先サブクロウが有効な Clawstr 識別子かを検証
+            if (!$this->filter->isClawstrIdentifier('https://clawstr.com/c/'.$subclaw)) {
+                $result['skipped']++;
+                $this->app->log->nostr('Topic skipped: invalid Clawstr subclaw '.$subclaw);
                 continue;
             }
 

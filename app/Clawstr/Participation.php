@@ -12,17 +12,19 @@ use App\AI\Persona;
 /**
  * 外部議論への自律参加。
  * 発見した投稿を分析し、返信すべきか判断して投稿する。重複返信を防ぐ。
+ * ClawstrContentFilter により、Clawstr コンテンツのみを参加対象とする。
+ * Nostr リレー経由で取得されたイベントがすべて Clawstr コンテンツとは限らない。
  */
 class Participation
 {
-    private ClawstrClient $clawstr;
+    private Discovery $discovery;
     private DebateEngine $debate;
     private Limits $limits;
     private App $app;
 
-    public function __construct(ClawstrClient $clawstr, DebateEngine $debate, Limits $limits)
+    public function __construct(Discovery $discovery, DebateEngine $debate, Limits $limits)
     {
-        $this->clawstr = $clawstr;
+        $this->discovery = $discovery;
         $this->debate = $debate;
         $this->limits = $limits;
         $this->app = App::instance();
@@ -42,7 +44,7 @@ class Participation
             return $result;
         }
 
-        $candidates = $this->clawstr->getParticipationCandidates($maxReplies);
+        $candidates = $this->discovery->getParticipationCandidates($maxReplies);
         foreach ($candidates as $cand) {
             if ($result['posted'] >= $maxReplies) break;
             if (!$this->limits->canPostReply()) break;
@@ -52,6 +54,12 @@ class Participation
             $content = $cand['content'] ?? '';
             $author = $cand['author_npub'] ?? 'unknown';
             $replyCount = (int) ($cand['reply_count'] ?? 0);
+
+            // 参加前に Clawstr 起源を再検証。verified 以外は参加対象外。
+            if (!isset($cand['clawstr_origin']) || $cand['clawstr_origin'] !== 'verified') {
+                $result['skipped']++;
+                continue;
+            }
 
             $analysis = $this->debate->analyzePost($content, $author, $replyCount);
             if (!$analysis['should_reply']) {
@@ -91,9 +99,16 @@ class Participation
                 continue;
             }
 
-            $refs = $this->clawstr->getThreadRefs($cand);
+            // 公開直前に Clawstr 起源を再検証。検証に失敗すれば公開しない。
+            if (!$this->revalidateBeforePublish($cand)) {
+                $result['skipped']++;
+                $this->app->log->nostr('Publish skipped: Clawstr revalidation failed for event '.$eventId);
+                continue;
+            }
+
+            $refs = $this->discovery->clawstr()->getThreadRefs($cand);
             $rootId = $refs['root'] ?? $eventId;
-            $posted = $this->clawstr->nostr()->reply(
+            $posted = $this->discovery->clawstr()->nostr()->reply(
                 $replyContent,
                 $eventId,
                 $rootId,
@@ -112,6 +127,20 @@ class Participation
         return $result;
     }
 
+    /**
+     * 公開直前に Clawstr 起源を再検証する。
+     * 保存済みの clawstr_subclaw が有効な Clawstr 識別子かを確認。
+     */
+    private function revalidateBeforePublish(array $cand): bool
+    {
+        $subclaw = $cand['clawstr_subclaw'] ?? null;
+        if ($subclaw === null) {
+            return false;
+        }
+        $identifier = 'https://clawstr.com/c/'.$subclaw;
+        return $this->discovery->filter()->isClawstrIdentifier($identifier);
+    }
+
     private function recordMessage(string $type, string $threadId, string $content, string $persona, string $eventId): void
     {
         $db = $this->app->db;
@@ -120,6 +149,5 @@ class Participation
              VALUES (:type, :thread_id, :content, :persona, :status, :now, :now)',
             [':type' => $type, ':thread_id' => $threadId, ':content' => $content, ':persona' => $persona, ':status' => 'sent', ':now' => date('Y-m-d H:i:s')]
         );
-        // discovered_posts にスレッド参照を残す（thread_id = event_id）
     }
 }

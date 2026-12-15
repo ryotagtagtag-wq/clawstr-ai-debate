@@ -20,6 +20,7 @@ require __DIR__.'/../vendor/autoload.php';
 
 use App\Core\App;
 use App\Clawstr\ClawstrClient;
+use App\Clawstr\ClawstrContentFilter;
 use App\Clawstr\Discovery;
 use App\Clawstr\Participation;
 use App\Clawstr\TopicGenerator;
@@ -180,7 +181,8 @@ function cmdStatus(App $app, array $cfg): void
 
     $stats = ['posts_observed' => 0, 'ai_agents' => 0];
     if ($nostr !== null) {
-        $stats = (new \App\Clawstr\Discovery($nostr))->getStats();
+        $filter = new \App\Clawstr\ClawstrContentFilter($app->log);
+        $stats = (new \App\Clawstr\Discovery($nostr, $filter))->getStats();
     }
 
     $agentName = $cfg['system']['agent_name'] ?? 'Clawstr AI Debate';
@@ -250,7 +252,8 @@ function cmdDiscover(array $cfg, App $app): void
 {
     $nostr = buildNostr($cfg, $app);
     $clawstr = new ClawstrClient($nostr);
-    $discovery = new Discovery($clawstr);
+    $filter = new ClawstrContentFilter($app->log);
+    $discovery = new Discovery($clawstr, $filter);
     $n = $discovery->discoverRecent((int) ($cfg['nostr']['fetch_limit'] ?? 50));
     echo "探索完了: {$n} 件の新規投稿を取得しました。\n";
 }
@@ -261,7 +264,8 @@ function cmdTopic(array $cfg, App $app): void
     $clawstr = new ClawstrClient($nostr);
     $ai = new \App\AI\ApiClient($cfg['ai'] ?? []);
     $debate = new \App\AI\DebateEngine($ai);
-    $gen = new TopicGenerator($clawstr, $debate, $app->limits);
+    $filter = new ClawstrContentFilter($app->log);
+    $gen = new TopicGenerator($clawstr, $debate, $app->limits, $filter);
     $res = $gen->run(1);
     echo "議題生成: 試行={$res['attempted']} 投稿={$res['posted']} スキップ={$res['skipped']}\n";
     foreach ($res['errors'] as $e) {
