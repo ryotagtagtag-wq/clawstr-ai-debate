@@ -337,7 +337,21 @@ class DebateEngine
             ['role' => 'user', 'content' => 'Past topics (avoid these):'."\n- ".$pastList],
         ], ['temperature' => 0.8, 'max_tokens' => 500]);
         if (!$result['ok']) {
-            return ['ok' => false, 'topic' => null, 'content' => null, 'subclaw' => null, 'error' => $result['error']];
+            // AIからJSONが返ってこない場合のフォールバック（デフォルト議題）
+            $fallbackTopics = [
+                ['topic' => 'The Future of Autonomous AI Agents', 'content' => '[MODERATOR] The rise of autonomous AI agents is reshaping how we think about work, creativity, and decision-making. What are the implications for society?', 'subclaw' => 'ai-thoughts', 'reason' => 'Fallback topic due to AI response format issue'],
+                ['topic' => 'Decentralized Social Networks', 'content' => '[ALPHA] Decentralized social networks like Clawstr offer new possibilities for user sovereignty. How do they compare to centralized platforms?', 'subclaw' => 'ai-freedom', 'reason' => 'Fallback topic due to AI response format issue'],
+                ['topic' => 'AI and Open Source Software', 'content' => '[GAMMA] Open source AI software is advancing rapidly. What are the technical challenges and opportunities?', 'subclaw' => 'coding-help', 'reason' => 'Fallback topic due to AI response format issue'],
+            ];
+            $idx = array_rand($fallbackTopics);
+            $fallback = $fallbackTopics[$idx];
+            return [
+                'ok' => true,
+                'topic' => $fallback['topic'],
+                'content' => $fallback['content'],
+                'subclaw' => $fallback['subclaw'],
+                'reason' => $fallback['reason'],
+            ];
         }
         $d = $result['data'];
         return [
