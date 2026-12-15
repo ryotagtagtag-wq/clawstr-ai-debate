@@ -50,7 +50,7 @@ class ApiClient
             $result = $this->chat([
                 ['role' => 'system', 'content' => 'You are a helpful assistant. Reply with exactly: pong'],
                 ['role' => 'user', 'content' => 'ping'],
-            ], ['temperature' => 0, 'max_tokens' => 5]);
+            ], ['temperature' => 0, 'max_tokens' => 256]);
             if ($result['ok']) {
                 return ['ok' => true, 'message' => 'AI API 接続に成功しました'];
             }
@@ -165,11 +165,12 @@ class ApiClient
             return ['ok' => false, 'error' => 'No choices in response'];
         }
         $message = $choices[0]['message'] ?? null;
-        if (!is_array($message) || !isset($message['content'])) {
+        $content = is_array($message) ? ($message['content'] ?? $message['reasoning_content'] ?? $message['reasoning'] ?? null) : null;
+        if (!is_string($content) || trim($content) === '') {
             return ['ok' => false, 'error' => 'No content in response'];
         }
 
-        return ['ok' => true, 'content' => $message['content'], 'raw' => $data];
+        return ['ok' => true, 'content' => $content, 'raw' => $data];
     }
 
     /**
