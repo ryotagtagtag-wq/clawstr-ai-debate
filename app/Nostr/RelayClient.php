@@ -12,6 +12,7 @@ use swentel\nostr\Filter\Filter;
 use swentel\nostr\Message\RequestMessage;
 use swentel\nostr\Relay\Relay;
 use swentel\nostr\Relay\RelaySet;
+use swentel\nostr\RelayResponse\RelayResponse;
 use swentel\nostr\Request\Request;
 use swentel\nostr\Subscription\Subscription;
 
@@ -60,7 +61,10 @@ class RelayClient
                 $result = $relay->send();
 
                 if (App::instance()->config->get('system.debug')) {
-                    App::instance()->log->debug('Nostr publish result: url='.$relayUrl.' result='.print_r($result, true));
+                    $resultStr = $result instanceof RelayResponse
+                        ? sprintf('type=%s isSuccess=%s message=%s', $result->type, $result->isSuccess() ? 'true' : 'false', $result->message)
+                        : print_r($result, true);
+                    App::instance()->log->debug('Nostr publish result: url='.$relayUrl.' result='.$resultStr);
                 }
 
                 if ($this->isPublishOk($result)) {
@@ -84,9 +88,16 @@ class RelayClient
      */
     private function isPublishOk($result): bool
     {
+        if ($result instanceof RelayResponse) {
+            return $result->isSuccess();
+        }
         if (is_array($result)) {
             foreach ($result as $item) {
-                if (is_array($item) && isset($item[0]) && $item[0] === 'OK') {
+                if ($item instanceof RelayResponse) {
+                    if ($item->isSuccess()) {
+                        return true;
+                    }
+                } elseif (is_array($item) && isset($item[0]) && $item[0] === 'OK') {
                     return true;
                 }
             }
