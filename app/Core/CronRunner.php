@@ -30,6 +30,7 @@ class CronRunner
     private Logger $log;
     private string $keysDir;
     private ClawstrClient $clawstr;
+    private ClawstrContentFilter $filter;
 
     public function __construct(App $app, ?Discovery $discovery = null, ?DebateEngine $debate = null)
     {
@@ -59,8 +60,8 @@ class CronRunner
             );
             $nostr = new NostrClient($keyManager, $eventBuilder, $relayClient);
             $this->clawstr = new ClawstrClient($nostr);
-            $filter = new ClawstrContentFilter($this->log);
-            $this->discovery = new Discovery($this->clawstr, $filter);
+            $this->filter = new ClawstrContentFilter($this->log);
+            $this->discovery = new Discovery($this->clawstr, $this->filter);
         }
         $this->debate = $debate ?? new DebateEngine(new ApiClient($this->cfg['ai'] ?? []));
     }
@@ -206,7 +207,8 @@ class CronRunner
         $result = (new TopicGenerator(
             $this->clawstr,
             $this->debate,
-            $this->limits
+            $this->limits,
+            $this->filter
         ))->run($maxTopics);
         $this->recordExecution('topic_generation', !empty($result['errors']) ? 'failed' : 'success', json_encode($result, JSON_UNESCAPED_UNICODE), time(), time(), 0.0);
         return $result;
