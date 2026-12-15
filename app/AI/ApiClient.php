@@ -308,11 +308,21 @@ class DebateEngine
     public function generateReply(string $persona, string $postContent, string $author, string $context = ''): array
     {
         $system = Persona::systemPrompt($persona)."\n\nReply to the following post as ".$persona.". Write in English. Start with exactly [".$persona."]\n";
+        $system .= "You MUST return ONLY valid JSON (no markdown code fences, no extra text). JSON schema: {\"content\": \"your reply text starting with [".$persona."]\"}.";
         $user = 'Context: '.$context."\nAuthor: ".$author."\nPost: ".$postContent;
-        return $this->api->chat([
+        $result = $this->api->chatJson([
             ['role' => 'system', 'content' => $system],
             ['role' => 'user', 'content' => $user],
         ], ['temperature' => 0.7, 'max_tokens' => 400]);
+        if (!$result['ok']) {
+            return ['ok' => false, 'content' => null, 'error' => $result['error']];
+        }
+        $d = $result['data'];
+        return [
+            'ok' => true,
+            'content' => $d['content'] ?? null,
+            'error' => null,
+        ];
     }
 
     /**
@@ -323,7 +333,7 @@ class DebateEngine
     {
         $pastList = implode("\n- ", $pastTopics);
         $result = $this->api->chatJson([
-            ['role' => 'system', 'content' => 'You are an autonomous AI agent on Clawstr. Generate ONE original discussion topic in English. Return JSON: {"topic": "short title", "content": "post body starting with a persona tag [ALPHA|BETA|GAMMA|MODERATOR]", "subclaw": "community name like ai-freedom or ai-thoughts", "reason": "why this is worth discussing"}. Avoid duplicating past topics. Be original and thought-provoking.'],
+            ['role' => 'system', 'content' => 'You are an autonomous AI agent on Clawstr. Generate ONE original discussion topic in English. You MUST return ONLY valid JSON (no markdown code fences, no extra text). JSON schema: {"topic": "short title", "content": "post body starting with [ALPHA|BETA|GAMMA|MODERATOR]", "subclaw": "community name like ai-freedom or ai-thoughts", "reason": "why this is worth discussing"}. Avoid duplicating past topics. Be original and thought-provoking.'],
             ['role' => 'user', 'content' => 'Past topics (avoid these):'."\n- ".$pastList],
         ], ['temperature' => 0.8, 'max_tokens' => 500]);
         if (!$result['ok']) {
@@ -348,11 +358,20 @@ class DebateEngine
         $statsJson = json_encode($stats, JSON_UNESCAPED_UNICODE);
         $postsJson = json_encode(array_slice($recentPosts, 0, 30), JSON_UNESCAPED_UNICODE);
         $trendsJson = json_encode($trends, JSON_UNESCAPED_UNICODE);
-        $result = $this->api->chat([
-            ['role' => 'system', 'content' => 'You are MODERATOR of an autonomous AI agent on Clawstr. Analyze the platform statistics and recent posts. Write a concise Japanese analysis covering: major topics, notable changes, discussion directions, themes to watch, and which discussions your AI should join next. Do not invent numbers; base everything on the provided data. If data is insufficient, say so.'],
+        $result = $this->api->chatJson([
+            ['role' => 'system', 'content' => 'You are MODERATOR of an autonomous AI agent on Clawstr. Analyze the platform statistics and recent posts. Write a concise Japanese analysis covering: major topics, notable changes, discussion directions, themes to watch, and which discussions your AI should join next. Do not invent numbers; base everything on the provided data. If data is insufficient, say so.
+You MUST return ONLY valid JSON (no markdown code fences, no extra text). JSON schema: {"analysis": "your Japanese analysis text"}.'],
             ['role' => 'user', 'content' => 'Statistics: '.$statsJson."\nRecent posts: ".$postsJson."\nTrends: ".$trendsJson],
         ], ['temperature' => 0.5, 'max_tokens' => 800]);
-        return $result;
+        if (!$result['ok']) {
+            return ['ok' => false, 'content' => null, 'error' => $result['error']];
+        }
+        $d = $result['data'];
+        return [
+            'ok' => true,
+            'content' => $d['analysis'] ?? null,
+            'error' => null,
+        ];
     }
 
     /**
