@@ -7,7 +7,7 @@ namespace App\Nostr;
 use App\Core\App;
 use App\Core\Logger;
 use swentel\nostr\Event\Event;
-use swentel\nostr\Event\EventMessage;
+use swentel\nostr\Message\EventMessage;
 use swentel\nostr\Filter\Filter;
 use swentel\nostr\Message\RequestMessage;
 use swentel\nostr\Relay\Relay;
