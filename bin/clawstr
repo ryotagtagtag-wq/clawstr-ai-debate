@@ -254,7 +254,8 @@ function cmdDiscover(array $cfg, App $app): void
     $clawstr = new ClawstrClient($nostr);
     $filter = new ClawstrContentFilter($app->log);
     $discovery = new Discovery($clawstr, $filter);
-    $n = $discovery->discoverRecent((int) ($cfg['nostr']['fetch_limit'] ?? 50));
+    $res = $discovery->discoverIncremental((int) ($cfg['nostr']['fetch_limit'] ?? 50));
+    $n = is_array($res) ? (int) ($res['new_posts'] ?? $res['discovered'] ?? count($res)) : (int) $res;
     echo "探索完了: {$n} 件の新規投稿を取得しました。\n";
 }
 

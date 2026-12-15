@@ -43,6 +43,15 @@ class App
         }
         $this->crypto = new Crypto($masterKeyPath);
 
+        $apiKeyEncPath = $keysDir.'/api_key.enc';
+        if (is_file($apiKeyEncPath) && (string) $this->config->get('ai.api_key', '') === '') {
+            try {
+                $this->config->set('ai.api_key', trim($this->crypto->decrypt((string) file_get_contents($apiKeyEncPath))));
+            } catch (\Throwable $e) {
+                $this->log->error('Failed to decrypt api_key.enc: ' . $e->getMessage());
+            }
+        }
+
         $this->lock = new Lock('clawstr-ai-debate', $keysDir);
         $this->schema = new Schema($this->db);
         $this->schema->init();
