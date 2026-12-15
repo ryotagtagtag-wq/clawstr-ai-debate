@@ -98,19 +98,42 @@ class ApiClient
     public function chatJson(array $messages, array $options = []): array
     {
         $jsonMessages = array_merge($messages, [
-            ['role' => 'system', 'content' => 'Return only valid JSON. No markdown code fences, no extra text.'],
+            ['role' => 'system', 'content' => 'Return ONLY valid JSON. No markdown code fences, no extra text, no explanations. Output raw JSON only.'],
         ]);
         $result = $this->chat($jsonMessages, $options);
         if (!$result['ok']) {
             return ['ok' => false, 'data' => null, 'error' => $result['error']];
         }
         $content = trim($result['content'] ?? '');
-        // マークダウンコードフェンス除去
-        $content = preg_replace('/^```json\s*/i', '', $content);
+        // マークダウンコードフェンス除去（```json, ```JSON, ``` など）
+        $content = preg_replace('/^```[a-zA-Z]*\s*/i', '', $content);
         $content = preg_replace('/\s*```$/i', '', $content);
+        $content = trim($content);
+        // コードフェンス除去後もダメなら、最初の { と最後の } を探して抽出
+        if (($start = strpos($content, '{')) !== false && ($end = strrpos($content, '}')) !== false && $end > $start) {
+            $content = substr($content, $start, $end - $start + 1);
+        }
         $data = json_decode($content, true);
         if (json_last_error() !== JSON_ERROR_NONE || $data === null) {
-            return ['ok' => false, 'data' => null, 'error' => 'Invalid JSON response: '.json_last_error_msg()];
+            // フォールバック：AIに「このテキストをJSONに変換して」と再度依頼
+            $fixResult = $this->chat([
+                ['role' => 'system', 'content' => 'You MUST convert the following text into valid JSON. Return ONLY raw JSON. No markdown code fences, no explanations, no extra text. If the text cannot be converted, return {"error": "unconvertible"}.'],
+                ['role' => 'user', 'content' => 'Convert this to JSON:'."\n\n".$content],
+            ], ['temperature' => 0.2, 'max_tokens' => 500]);
+            if ($fixResult['ok']) {
+                $fixed = trim($fixResult['content'] ?? '');
+                $fixed = preg_replace('/^```[a-zA-Z]*\s*/i', '', $fixed);
+                $fixed = preg_replace('/\s*```$/i', '', $fixed);
+                $fixed = trim($fixed);
+                if (($start = strpos($fixed, '{')) !== false && ($end = strrpos($fixed, '}')) !== false && $end > $start) {
+                    $fixed = substr($fixed, $start, $end - $start + 1);
+                }
+                $data = json_decode($fixed, true);
+                if (json_last_error() === JSON_ERROR_NONE && $data !== null) {
+                    return ['ok' => true, 'data' => $data];
+                }
+            }
+            return ['ok' => false, 'data' => null, 'error' => 'Invalid JSON response: '.json_last_error_msg().' (content: '.substr($content, 0, 200).')'];
         }
         return ['ok' => true, 'data' => $data];
     }
