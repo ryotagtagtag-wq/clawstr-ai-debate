@@ -11,6 +11,7 @@
 set -u
 
 BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export BASE_DIR
 CONFIG_DIST="$BASE_DIR/config/config.php.dist"
 CONFIG_LOCAL="$BASE_DIR/config/local.php"
 KEYS_DIR="$BASE_DIR/storage/keys"
@@ -157,7 +158,8 @@ if [ "$EXISTING" -eq 0 ]; then
     export AI_BASE_URL AI_API_KEY AI_MODEL AGENT_NAME AGENT_ABOUT ADMIN_EMAIL \
            NOSTR_RELAYS REPORT_HOUR TIMEZONE BASE_DIR KEYS_DIR LOGS_DIR CONFIG_LOCAL \
            PHP_CMD
-    "$PHP_CMD" -r '
+    "$PHP_CMD" << 'PHP_EOF'
+<?php
         $base = getenv("BASE_DIR");
         require $base."/vendor/autoload.php";
         $relays = array_map("trim", explode(",", getenv("NOSTR_RELAYS")));
@@ -225,16 +227,17 @@ if [ "$EXISTING" -eq 0 ]; then
         file_put_contents(getenv("CONFIG_LOCAL"), $content, LOCK_EX);
         chmod(getenv("CONFIG_LOCAL"), 0600);
         echo "[OK] 設定ファイル保存: ".getenv("CONFIG_LOCAL")." (600)\n";
-    '
+PHP_EOF
 fi
 
 # AI API キーの暗号化保存（setup 時のみ平文を受け取る）
 if [ "$EXISTING" -eq 0 ] && [ -n "${AI_API_KEY:-}" ]; then
-    "$PHP_CMD" -r '
-        require "'"$BASE_DIR"'/vendor/autoload.php";
+    AI_API_KEY="${AI_API_KEY:-}" "$PHP_CMD" << 'PHP_EOF'
+<?php
+        require getenv("BASE_DIR")."/vendor/autoload.php";
         use App\Core\App;
         use App\Core\Crypto;
-        $base = "'"$BASE_DIR"'";
+        $base = getenv("BASE_DIR");
         $app = App::init($base);
         $cfg = $app->config->all();
         $keysDir = $cfg["paths"]["keys_dir"];
@@ -246,7 +249,7 @@ if [ "$EXISTING" -eq 0 ] && [ -n "${AI_API_KEY:-}" ]; then
         file_put_contents($keysDir."/api_key.enc", $enc, LOCK_EX);
         chmod($keysDir."/api_key.enc", 0600);
         echo "[OK] AI API キーを暗号化保存しました。\n";
-    ' AI_API_KEY="$AI_API_KEY"
+PHP_EOF
     # 平文変数を消去
     unset AI_API_KEY
 fi
@@ -254,15 +257,16 @@ fi
 # Nostr 鍵生成・プロフィール公開
 echo ""
 echo "Nostr 鍵を生成・設定します..."
-"$PHP_CMD" -r '
-    require "'"$BASE_DIR"'/vendor/autoload.php";
+"$PHP_CMD" << 'PHP_EOF'
+<?php
+    require getenv("BASE_DIR")."/vendor/autoload.php";
     use App\Core\App;
     use App\Nostr\KeyManager;
     use App\Nostr\EventBuilder;
     use App\Nostr\RelayClient;
     use App\Nostr\NostrClient;
 
-    $base = "'"$BASE_DIR"'";
+    $base = getenv("BASE_DIR");
     $app = App::init($base);
     $cfg = $app->config->all();
     $keysDir = $cfg["paths"]["keys_dir"];
@@ -319,7 +323,7 @@ echo "Nostr 鍵を生成・設定します..."
     echo "プロフィール公開: ".$result["event_id"]." (リレー成功: ".$result["relays_ok"].")\n";
     $km->clearMemory();
     echo "[OK] Nostr セットアップ完了。\n"
-'
+PHP_EOF
 
 echo ""
 echo "========================================"
