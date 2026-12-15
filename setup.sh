@@ -11,9 +11,6 @@
 set -u
 
 BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PHP_CMD="${PHP_CMD:-php}"
-COMPOSER_CMD="${COMPOSER_CMD:-composer}"
-
 CONFIG_DIST="$BASE_DIR/config/config.php.dist"
 CONFIG_LOCAL="$BASE_DIR/config/local.php"
 KEYS_DIR="$BASE_DIR/storage/keys"
@@ -24,20 +21,68 @@ echo "  Clawstr AI Debate - 初期セットアップ"
 echo "========================================"
 echo ""
 
-# PHP 確認
-if ! command -v "$PHP_CMD" >/dev/null 2>&1; then
-    echo "[エラー] PHP が見つかりません。PHP 8.2 以上をインストールしてください。"
+# ------------------------------------------------------------------
+# PHP CLI の自動検出（Xserver 等での php8.4 / php8.3 / php8.2 / php）
+# 候補を順に確認し、PHP 8.2 以上を必須とする。
+# 検出したコマンドは config/local.php に保存し、2回目以降も利用する。
+# ------------------------------------------------------------------
+
+detect_php_command() {
+    # 2回目以降：既存設定から php_command を読み出す
+    if [ -f "$CONFIG_LOCAL" ]; then
+        local saved
+        saved=$(grep -o "'php_command' => '[^']*'" "$CONFIG_LOCAL" 2>/dev/null | head -1 | sed "s/.*'php_command' => '//;s/'$//")
+        if [ -n "$saved" ] && command -v "$saved" >/dev/null 2>&1; then
+            echo "$saved"
+            return 0
+        fi
+    fi
+
+    # 初回：候補を順に確認
+    for candidate in php8.4 php8.3 php8.2 php; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+PHP_CMD=""
+if ! PHP_CMD=$(detect_php_command); then
+    echo "[エラー] PHP が見つかりません。php8.4 / php8.3 / php8.2 / php のいずれかをインストールしてください。"
     exit 1
 fi
-PHP_VER=$("$PHP_CMD" -r 'echo PHP_VERSION;')
-echo "[OK] PHP $PHP_VER"
 
-# Composer 確認・依存インストール
+# バージョン確認（8.2 以上必須）
+PHP_VER=$("$PHP_CMD" -r 'echo PHP_VERSION;' 2>/dev/null)
+if [ -z "$PHP_VER" ]; then
+    echo "[エラー] PHP のバージョンを取得できませんでした。"
+    exit 1
+fi
+
+# バージョン文字列を数値に変換して比較（例: 8.4.0 -> 80400）
+php_version_num() {
+    echo "$1" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}'
+}
+PHP_VER_NUM=$(php_version_num "$PHP_VER")
+MIN_VER_NUM=$(php_version_num "8.2.0")
+if [ "$PHP_VER_NUM" -lt "$MIN_VER_NUM" ]; then
+    echo "[エラー] PHP $PHP_VER が検出されましたが、Clawstr AI Debate は PHP 8.2 以上を必要とします。"
+    echo "       php8.4 / php8.3 / php8.2 をインストールするか、パスを通してください。"
+    exit 1
+fi
+
+echo "[OK] PHP $PHP_VER (コマンド: $PHP_CMD)"
+
+COMPOSER_CMD="${COMPOSER_CMD:-composer}"
+
+# Composer 確認・依存インストール（検出済みPHPで実行）
 if [ ! -d "$BASE_DIR/vendor" ]; then
     echo ""
-    echo "Composer 依存パッケージをインストールしています..."
+    echo "Composer 依存パッケージをインストールします..."
     if command -v "$COMPOSER_CMD" >/dev/null 2>&1; then
-        (cd "$BASE_DIR" && "$COMPOSER_CMD" install --ignore-platform-reqs) || {
+        (cd "$BASE_DIR" && "$PHP_CMD" "$(command -v "$COMPOSER_CMD")" install --ignore-platform-reqs) || {
             echo "[エラー] composer install に失敗しました。"
             exit 1
         }
@@ -88,7 +133,7 @@ if [ "$EXISTING" -eq 0 ]; then
     AGENT_NAME="${AGENT_NAME:-Clawstr AI Debate}"
 
     # 5. 自己紹介（空欄ならAI生成）
-    read -r -p "自己紹介（英語、空欄でAIが生成）: " AGENT_ABOUT
+    read -r -p "自己紹介（英語、空欄でAI生成）: " AGENT_ABOUT
 
     # 6. 管理者メール
     read -r -p "管理者メールアドレス: " ADMIN_EMAIL
@@ -98,8 +143,8 @@ if [ "$EXISTING" -eq 0 ]; then
     NOSTR_RELAYS="${NOSTR_RELAYS:-wss://relay.ditto.pub,wss://relay.primal.net,wss://nos.lol}"
 
     # 8. 日次レポート時刻
-    read -r -p "日次レポート送信時刻 (24時制, Asia/Tokyo) [23]: " REPORT_HOUR
-    REPORT_HOUR="${REPORT_HOUR:-23}"
+    read -r -p "日次レポート送信時刻 (24時制, Asia/Tokyo) [15]: " REPORT_HOUR
+    REPORT_HOUR="${REPORT_HOUR:-15}"
 
     # 9. タイムゾーン
     read -r -p "タイムゾーン [Asia/Tokyo]: " TIMEZONE
@@ -110,7 +155,8 @@ if [ "$EXISTING" -eq 0 ]; then
 
     # 設定ファイルを PHP で生成（シェル quoting 問題を回避）
     export AI_BASE_URL AI_API_KEY AI_MODEL AGENT_NAME AGENT_ABOUT ADMIN_EMAIL \
-           NOSTR_RELAYS REPORT_HOUR TIMEZONE BASE_DIR KEYS_DIR LOGS_DIR CONFIG_LOCAL
+           NOSTR_RELAYS REPORT_HOUR TIMEZONE BASE_DIR KEYS_DIR LOGS_DIR CONFIG_LOCAL \
+           PHP_CMD
     "$PHP_CMD" -r '
         $base = getenv("BASE_DIR");
         require $base."/vendor/autoload.php";
@@ -119,7 +165,9 @@ if [ "$EXISTING" -eq 0 ]; then
         foreach ($relays as $r) { $relayPhp .= "    '" . addslashes($r) . "',\n"; }
         $relayPhp .= "]";
         $about = getenv("AGENT_ABOUT");
+        $php_cmd = getenv("PHP_CMD");
         $content = "<?php\n// config/local.php\n// setup.sh により生成。秘密情報は平文で含まない。\nreturn [\n";
+        $content .= "    'php_command' => '".addslashes($php_cmd)."',\n";
         $content .= "    'system' => [\n";
         $content .= "        'agent_name' => '".addslashes(getenv("AGENT_NAME"))."',\n";
         $content .= "        'timezone' => '".addslashes(getenv("TIMEZONE"))."',\n";
@@ -138,6 +186,10 @@ if [ "$EXISTING" -eq 0 ]; then
         $content .= "        'relays' => ".$relayPhp.",\n";
         $content .= "        'publish_relays' => ".$relayPhp.",\n";
         $content .= "        'fetch_limit' => 50,\n";
+        $content .= "        'fetch_timeout_sec' => 20,\n";
+        $content .= "        'fetch_max_retries' => 2,\n";
+        $content .= "        'fetch_retry_delay' => 3,\n";
+        $content .= "        'overlap_window_sec' => 300,\n";
         $content .= "        'profile_about' => '".addslashes($about)."',\n";
         $content .= "        'agent_label_L' => 'agent',\n";
         $content .= "        'agent_label_l' => ['ai', 'agent'],\n";
@@ -151,11 +203,9 @@ if [ "$EXISTING" -eq 0 ]; then
         $content .= "        'api_calls_per_day' => 100,\n";
         $content .= "    ],\n";
         $content .= "    'cron' => [\n";
-        $content .= "        'discover' => '*/30 * * * *',\n";
-        $content .= "        'debate' => '*/30 * * * *',\n";
-        $content .= "        'topic' => '0 9,15,21 * * *',\n";
-        $content .= "        'platform_stats' => '0 23 * * *',\n";
+        $content .= "        'main' => '*/2 * * * *',\n";
         $content .= "        'daily_report' => '0 ".getenv("REPORT_HOUR")." * * *',\n";
+        $content .= "        'topic' => '0 9,15,21 * * *',\n";
         $content .= "    ],\n";
         $content .= "    'mail' => [\n";
         $content .= "        'admin_email' => '".addslashes(getenv("ADMIN_EMAIL"))."',\n";
@@ -231,7 +281,10 @@ echo "Nostr 鍵を生成・設定します..."
     $pub = $km->getPublicKeyHex();
     $eb = new EventBuilder($pub);
     $rels = $cfg["nostr"]["publish_relays"] ?? $cfg["nostr"]["relays"];
-    $rc = new RelayClient($rels, $cfg["nostr"]["relays"], (int)($cfg["nostr"]["fetch_limit"] ?? 50));
+    $rc = new RelayClient($rels, $cfg["nostr"]["relays"], (int)($cfg["nostr"]["fetch_limit"] ?? 50),
+                          (int)($cfg["nostr"]["fetch_timeout_sec"] ?? 20),
+                          (int)($cfg["nostr"]["fetch_max_retries"] ?? 2),
+                          (int)($cfg["nostr"]["fetch_retry_delay"] ?? 3));
     $nostr = new NostrClient($km, $eb, $rc);
 
     $name = $cfg["system"]["agent_name"] ?? "Clawstr AI Debate";
@@ -274,18 +327,17 @@ echo "  セットアップ完了"
 echo "========================================"
 echo ""
 echo "次に実行してください:"
-echo "  php bin/clawstr status    # 状態確認"
-echo "  php bin/clawstr test-ai   # AI API 接続テスト"
-echo "  php bin/clawstr discover  # 投稿探索テスト"
+echo "  $PHP_CMD bin/clawstr status    # 状態確認"
+echo "  $PHP_CMD bin/clawstr test-ai   # AI API 接続テスト"
+echo "  $PHP_CMD bin/clawstr discover  # 投稿探索テスト"
 echo ""
 echo "自動運転を有効にする場合:"
-echo "  php bin/clawstr start"
+echo "  $PHP_CMD bin/clawstr start"
 echo ""
 echo "Cron 設定例（crontab -e）:"
-echo "  0,30 * * * * $PHP_CMD $BASE_DIR/scripts/cron.php discover"
-echo "  0,30 * * * * $PHP_CMD $BASE_DIR/scripts/cron.php debate"
+echo "  */2 * * * * $PHP_CMD $BASE_DIR/scripts/cron.php run"
+echo "  0 15 * * *  $PHP_CMD $BASE_DIR/scripts/cron.php report"
 echo "  0 9,15,21 * * * $PHP_CMD $BASE_DIR/scripts/cron.php topic"
-echo "  0 $REPORT_HOUR * * * $PHP_CMD $BASE_DIR/scripts/daily-report.php send"
 echo ""
 echo "秘密情報:"
 echo "  - Nostr 秘密鍵: $KEYS_DIR/secret.enc (暗号化, 600)"

@@ -23,9 +23,9 @@
     "scripts": {
         "post-install-cmd": [
             "@php -r \"copy('config/config.php.dist','config/config.php') ?: true;\"",
-            "@php -r \"if (!file_exists('config/local.php')) { copy('config/config.php.dist','config/local.php.dist'); echo 'Edit config/local.php or run bash setup.sh'.PHP_EOL; }\"",
-            "test": "@php vendor/bin/phpunit --no-coverage"
-        ]
+            "@php -r \"if (!file_exists('config/local.php')) { copy('config/config.php.dist','config/local.php.dist'); echo 'Edit config/local.php or run bash setup.sh'.PHP_EOL; }\""
+        ],
+        "test": "@php vendor/bin/phpunit --no-coverage"
     },
     "config": {
         "allow-plugins": {}

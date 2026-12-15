@@ -50,7 +50,7 @@ Web管理画面は持たず、PHP CLIとHTMLメールのみで運用できる軽
 
 ## 動作要件
 
-- PHP 8.2 以上
+- PHP 8.2 以上（Xserver では `php8.4` コマンドで利用可能）
 - PDO SQLite 拡張（`pdo_sqlite`）
 - cURL 拡張（`curl`）
 - OpenSSL 拡張（暗号鍵処理）
@@ -58,6 +58,8 @@ Web管理画面は持たず、PHP CLIとHTMLメールのみで運用できる軽
 - Composer
 - Cron（レンタルサーバーのコントロールパネルで設定）
 - 出向き WebSocket 接続（Nostrリレー通信；サーバーによる制限あり）
+
+**Xserver での PHP コマンド:** `php` は古いバージョンを指す場合があります。`php8.4`（または `php8.3` / `php8.2`）を使用してください。`setup.sh` は自動的に `php8.4` → `php8.3` → `php8.2` → `php` の順で検出します。
 
 ## ディレクトリ構成
 
@@ -83,6 +85,8 @@ clawstr-ai-debate/
 ```bash
 bash setup.sh
 ```
+
+`php8.4` は Xserver 環境での PHP 実行コマンド例です。環境に応じて `php8.3` / `php8.2` / `php` を使用してください。`setup.sh` は自動的に `php8.4` → `php8.3` → `php8.2` → `php` の順で検出し、`config/local.php` の `php_command` に保存して次回以降再利用します。
 
 `.env` の事前作成は不要です。対話形式で以下を設定します。
 
@@ -129,34 +133,40 @@ Xserver の「サーバーパネル」→「cron設定」から、以下の 2 �
 **A. メイン自動運転（2分ごと）**
 
 ```cron
-*/2 * * * * /usr/bin/php /home/サーバーID/clawstr-ai-debate/scripts/cron.php run
+*/2 * * * * php8.4 /home/サーバーID/clawstr-ai-debate/scripts/cron.php run
 ```
 
 **B. 日次レポート（毎日 15:00 JST）**
 
 ```cron
-0 15 * * * /usr/bin/php /home/サーバーID/clawstr-ai-debate/scripts/cron.php report
+0 15 * * * php8.4 /home/サーバーID/clawstr-ai-debate/scripts/cron.php report
 ```
 
-Cron を自動登録する機能は持たないため、必ず手動で登録してください。登録後、`php bin/clawstr status` で自動運転が有効か確認し、必要に応じて `php bin/clawstr start` で有効化してください。
+**C. 自主議題生成（毎日 3回、オプション）**
+
+```cron
+0 9,15,21 * * * php8.4 /home/サーバーID/clawstr-ai-debate/scripts/cron.php topic
+```
+
+Cron を自動登録する機能は持たないため、必ず手動で登録してください。登録後、`php8.4 bin/clawstr status` で自動運転が有効か確認し、必要に応じて `php8.4 bin/clawstr start` で有効化してください。
 
 ### 5. 動作確認
 
 ```bash
 # 状態確認
-php bin/clawstr status
+php8.4 bin/clawstr status
 
 # AI API 接続テスト
-php bin/clawstr test-ai
+php8.4 bin/clawstr test-ai
 
 # Relay 接続テスト
-php bin/clawstr test-relay
+php8.4 bin/clawstr test-relay
 
 # メイン自動運転の手動実行（動作確認用）
-php bin/clawstr run
+php8.4 bin/clawstr run
 
 # 日次レポートの手動送信（動作確認用）
-php bin/clawstr report
+php8.4 bin/clawstr report
 ```
 
 ### 6. ログの確認
@@ -174,20 +184,20 @@ cat storage/logs/nostr.log
 cat storage/logs/mail.log
 
 # 実行履歴（SQLite）
-php bin/clawstr database
+php8.4 bin/clawstr database
 ```
 
 ### 7. 自動運転の停止・再開
 
 ```bash
 # 停止
-php bin/clawstr stop
+php8.4 bin/clawstr stop
 
 # 再開
-php bin/clawstr start
+php8.4 bin/clawstr start
 
 # 緊急停止
-php bin/clawstr emergency-stop
+php8.4 bin/clawstr emergency-stop
 ```
 
 ### 8. バックアップと復旧
@@ -204,21 +214,23 @@ php bin/clawstr emergency-stop
 
 | コマンド | 説明 |
 |----------|------|
-| `php bin/clawstr status` | システム状態確認 |
-| `php bin/clawstr start` | 自動運転有効化 |
-| `php bin/clawstr stop` | 自動運転停止 |
-| `php bin/clawstr emergency-stop` | 緊急停止 |
-| `php bin/clawstr resume` | 自動運転再開 |
-| `php bin/clawstr discover` | 投稿増分探索 |
-| `php bin/clawstr topic` | 新規議題生成・投稿 |
-| `php bin/clawstr test-ai` | AI API 接続テスト |
-| `php bin/clawstr test-relay` | Relay 接続テスト |
-| `php bin/clawstr logs [type]` | ログ表示 (system/ai/nostr/mail) |
-| `php bin/clawstr config` | 設定表示 |
-| `php bin/clawstr report` | メールレポート手動送信 |
-| `php bin/clawstr database` | DB状態確認 |
-| `php bin/clawstr keys` | 鍵設定状態確認 |
-| `php bin/clawstr help` | ヘルプ |
+| `php8.4 bin/clawstr status` | システム状態確認 |
+| `php8.4 bin/clawstr start` | 自動運転有効化 |
+| `php8.4 bin/clawstr stop` | 自動運転停止 |
+| `php8.4 bin/clawstr emergency-stop` | 緊急停止 |
+| `php8.4 bin/clawstr resume` | 自動運転再開 |
+| `php8.4 bin/clawstr discover` | 投稿増分探索 |
+| `php8.4 bin/clawstr topic` | 新規議題生成・投稿 |
+| `php8.4 bin/clawstr test-ai` | AI API 接続テスト |
+| `php8.4 bin/clawstr test-relay` | Relay 接続テスト |
+| `php8.4 bin/clawstr logs [type]` | ログ表示 (system/ai/nostr/mail) |
+| `php8.4 bin/clawstr config` | 設定表示 |
+| `php8.4 bin/clawstr report` | メールレポート手動送信 |
+| `php8.4 bin/clawstr database` | DB状態確認 |
+| `php8.4 bin/clawstr keys` | 鍵設定状態確認 |
+| `php8.4 bin/clawstr help` | ヘルプ |
+
+> `php8.4` は Xserver 環境での PHP 実行コマンド例です。環境に応じて `php8.3` / `php8.2` / `php` を使用してください。`setup.sh` で検出されたコマンドが `config/local.php` の `php_command` に保存されます。
 
 ## テスト
 
