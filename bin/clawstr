@@ -215,8 +215,6 @@ OUT;
 function cmdStart(App $app, array $cfg): void
 {
     $app->limits->setLimit('auto_pilot', true);
-    $app->config->set('limits.auto_pilot', true);
-    $app->config->saveLocal($cfg);
     echo "自動運転を有効化しました。\n";
     echo "Cron で scripts/cron.php を定期実行してください。\n";
 }
@@ -224,18 +222,12 @@ function cmdStart(App $app, array $cfg): void
 function cmdStop(App $app, array $cfg): void
 {
     $app->limits->setLimit('auto_pilot', false);
-    $app->config->set('limits.auto_pilot', false);
-    $app->config->saveLocal($cfg);
     echo "自動運転を停止しました。\n";
 }
 
 function cmdEmergencyStop(App $app): void
 {
     $app->limits->setLimit('auto_pilot', false);
-    $app->config->set('limits.auto_pilot', false);
-    // local.php 再保存は cfg から
-    $cfg = $app->config->all();
-    $app->config->saveLocal($cfg);
     $app->log->warn('Emergency stop activated');
     echo "緊急停止を実行しました。自動運転を強制無効化しました。\n";
 }
@@ -243,8 +235,6 @@ function cmdEmergencyStop(App $app): void
 function cmdResume(App $app, array $cfg): void
 {
     $app->limits->setLimit('auto_pilot', true);
-    $app->config->set('limits.auto_pilot', true);
-    $app->config->saveLocal($cfg);
     echo "自動運転を再開しました。\n";
 }
 

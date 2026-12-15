@@ -95,16 +95,35 @@ class Limits
 
     public function isAutoPilotEnabled(): bool
     {
+        // 設定テーブルを優先（CLI からの変更を反映）
+        $row = $this->db->row("SELECT value FROM settings WHERE `key` = 'limit.auto_pilot'");
+        if ($row !== null) {
+            return $row['value'] === '1';
+        }
         return (bool) ($this->cfg['limits']['auto_pilot'] ?? false);
     }
 
     public function getLimit(string $name)
     {
+        // 設定テーブルを優先
+        $row = $this->db->row("SELECT value FROM settings WHERE `key` = :key", [':key' => 'limit.' . $name]);
+        if ($row !== null) {
+            return $row['value'];
+        }
         return $this->cfg['limits'][$name] ?? null;
     }
 
     public function setLimit(string $name, $value): void
     {
         $this->cfg['limits'][$name] = $value;
+        // 設定テーブルにも永続化（CLI からの変更を次回実行時に反映）
+        $this->db->execute(
+            'INSERT OR REPLACE INTO settings (`key`, value, updated_at) VALUES (:key, :value, :updated_at)',
+            [
+                ':key' => 'limit.' . $name,
+                ':value' => is_bool($value) ? ($value ? '1' : '0') : (string) $value,
+                ':updated_at' => date('Y-m-d H:i:s'),
+            ]
+        );
     }
 }
