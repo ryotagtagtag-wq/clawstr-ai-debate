@@ -67,6 +67,10 @@ class RelayClient
             return 0;
         }
 
+        if (App::instance()->config->get('system.debug')) {
+            App::instance()->log->debug('Nostr publish raw result: '.print_r($result, true));
+        }
+
         $ok = 0;
         if (is_array($result)) {
             foreach ($result as $url => $responses) {
