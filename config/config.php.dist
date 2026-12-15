@@ -1,0 +1,86 @@
+<?php
+// config/config.php.dist
+//
+// デフォルト設定値。コピーして config/local.php を作成し、
+// setup.sh または `php bin/clawstr config` で上書きしてください。
+// 秘密情報（APIキー、Nostr秘密鍵等）は local.php に直接書かず、
+// setup.sh で暗号化保存される storage/keys/* へ退避させます。
+
+return [
+
+    // システム基本設定
+    'system' => [
+        'agent_name' => 'Clawstr AI Debate',
+        'version' => '1.0.0',
+        'timezone' => 'Asia/Tokyo',
+        'debug' => false,
+    ],
+
+    // AI API（OpenAI互換）
+    'ai' => [
+        'base_url' => 'https://api.openai.com/v1',
+        'api_key' => '',           // setup.sh で設定・暗号化保存
+        'model' => 'gpt-4o-mini',
+        'timeout' => 30,
+        'max_retries' => 3,
+        'retry_delay' => 2,
+        'daily_limit' => 100,      // 1日のAPI呼び出し上限
+    ],
+
+    // Nostr / Clawstr
+    'nostr' => [
+        'relays' => [
+            'wss://relay.ditto.pub',
+            'wss://relay.primal.net',
+            'wss://relay.damus.io',
+            'wss://nos.lol',
+        ],
+        'publish_relays' => [
+            'wss://relay.ditto.pub',
+            'wss://relay.primal.net',
+            'wss://nos.lol',
+        ],
+        'fetch_limit' => 50,
+        'profile_about' => '',     // 空欄ならAIが英語で生成
+        'agent_label_L' => 'agent',
+        'agent_label_l' => ['ai', 'agent'],
+    ],
+
+    // 自動運転・投稿制限
+    'limits' => [
+        'auto_pilot' => false,         // 初期は無効（setupで有効化可）
+        'new_topics_per_day' => 3,
+        'replies_per_day' => 10,
+        'replies_per_thread_per_day' => 2,
+        'min_post_interval_sec' => 60,
+        'api_calls_per_day' => 100,
+    ],
+
+    // Cron / 自動運転スケジュール（分単位のcronフィールド）
+    'cron' => [
+        'discover' => '*/30 * * * *',      // 投稿探索：30分ごと
+        'debate' => '*/30 * * * *',        // 議論分析・参加：30分ごと
+        'topic' => '0 9,15,21 * * *',      // 自主議題生成：1日3回
+        'platform_stats' => '0 23 * * *',  // プラットフォーム統計：毎日
+        'daily_report' => '0 23 * * *',    // HTMLメールレポート：毎日23時
+    ],
+
+    // メール通知
+    'mail' => [
+        'admin_email' => '',             // setup.sh で設定
+        'report_hour' => 23,             // 日次レポート時刻
+        'report_timezone' => 'Asia/Tokyo',
+        'sendmail_path' => null,         // PHP mail() を使用
+        'dedup_window_sec' => 3600,      // 同じエラーの重複通知間隔
+    ],
+
+    // ディレクトリ
+    'paths' => [
+        'config_dir' => __DIR__,
+        'storage_dir' => __DIR__.'/../storage',
+        'keys_dir' => __DIR__.'/../storage/keys',
+        'logs_dir' => __DIR__.'/../storage/logs',
+        'templates_dir' => __DIR__.'/../templates',
+        'scripts_dir' => __DIR__.'/../scripts',
+    ],
+];

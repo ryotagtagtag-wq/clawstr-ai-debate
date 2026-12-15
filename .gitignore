@@ -1,0 +1,34 @@
+# Clawstr AI Debate - .gitignore
+
+# Composer
+vendor/
+
+# Configuration (may contain secrets - do not commit)
+config/local.php
+config/local.php.dist
+.env
+
+# Storage (database, keys, logs - runtime data)
+storage/database.sqlite
+storage/database.sqlite.*
+storage/keys/
+storage/logs/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Tests
+tests/coverage/
+phpunit.xml
+.phpunit.result.cache

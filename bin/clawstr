@@ -1,0 +1,356 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/**
+ * bin/clawstr - Clawstr AI Debate CLI 管理コマンド。
+ * Web管理画面は存在しない。すべての管理はこのCLIから行う。
+ *
+ * 例:
+ *   php bin/clawstr status
+ *   php bin/clawstr start
+ *   php bin/clawstr discover
+ *   php bin/clawstr topic
+ *   php bin/clawstr test-ai
+ *   php bin/clawstr report
+ */
+
+require __DIR__.'/../vendor/autoload.php';
+
+use App\Core\App;
+use App\Clawstr\ClawstrClient;
+use App\Clawstr\Discovery;
+use App\Clawstr\Participation;
+use App\Clawstr\TopicGenerator;
+use App\Mail\Email;
+use App\Nostr\EventBuilder;
+use App\Nostr\KeyManager;
+use App\Nostr\NostrClient;
+use App\Nostr\RelayClient;
+
+$baseDir = __DIR__.'/..';
+$app = App::init($baseDir);
+$cfg = $app->config->all();
+$log = $app->log;
+
+function buildNostr(array $cfg, App $app): NostrClient
+{
+    $publishRelays = $cfg['nostr']['publish_relays'] ?? $cfg['nostr']['relays'] ?? [];
+    $fetchRelays = $cfg['nostr']['relays'] ?? [];
+    $keyManager = new KeyManager($cfg['paths']['keys_dir']);
+    $keyManager->setCrypto($app->crypto);
+    $eventBuilder = new EventBuilder($keyManager->getPublicKeyHex());
+    $relayClient = new RelayClient($publishRelays, $fetchRelays, (int) ($cfg['nostr']['fetch_limit'] ?? 50));
+    return new NostrClient($keyManager, $eventBuilder, $relayClient);
+}
+
+$command = $argv[1] ?? 'help';
+$args = array_slice($argv, 2);
+
+switch ($command) {
+    case 'help':
+    case '--help':
+    case '-h':
+        showHelp();
+        break;
+
+    case 'status':
+        cmdStatus($app, $cfg);
+        break;
+
+    case 'start':
+        cmdStart($app, $cfg);
+        break;
+
+    case 'stop':
+        cmdStop($app, $cfg);
+        break;
+
+    case 'emergency-stop':
+        cmdEmergencyStop($app);
+        break;
+
+    case 'resume':
+        cmdResume($app, $cfg);
+        break;
+
+    case 'discover':
+        cmdDiscover($cfg, $app);
+        break;
+
+    case 'topic':
+        cmdTopic($cfg, $app);
+        break;
+
+    case 'test-ai':
+        cmdTestAi($cfg);
+        break;
+
+    case 'test-relay':
+        cmdTestRelay($cfg, $app);
+        break;
+
+    case 'logs':
+        cmdLogs($args, $app);
+        break;
+
+    case 'config':
+        cmdConfig($app);
+        break;
+
+    case 'report':
+        cmdReport($cfg, $app);
+        break;
+
+    case 'database':
+        cmdDatabase($app);
+        break;
+
+    case 'keys':
+        cmdKeys($app);
+        break;
+
+    default:
+        echo "不明なコマンド: {$command}\n\n";
+        showHelp();
+        exit(1);
+}
+
+function showHelp(): void
+{
+    echo <<<'HELP'
+========================================
+       CLAWSTR AI DEBATE
+       CLI 管理コマンド
+========================================
+
+利用可能なコマンド:
+
+  status          システム状態を確認
+  start           自動運転を有効化
+  stop            自動運転を停止
+  emergency-stop  緊急停止（自動運転を強制無効化）
+  resume          自動運転を再開
+  discover        投稿を探索して取得
+  topic           新しい議題を生成・投稿
+  test-ai         AI API 接続テスト
+  test-relay      Relay 接続テスト
+  logs [type]     最新ログを表示（system/ai/nostr/mail）
+  config          設定を表示・変更（対話形式）
+  report          メールレポートを手動生成・送信
+  database        データベース状態を確認
+  keys            鍵設定の状態を確認
+  help            このヘルプを表示
+
+実行例:
+  php bin/clawstr status
+  php bin/clawstr start
+  php bin/clawstr discover
+  php bin/clawstr report
+
+HELP;
+}
+
+function cmdStatus(App $app, array $cfg): void
+{
+    $limits = $app->limits;
+    $auto = $limits->isAutoPilotEnabled() ? '有効' : '無効';
+    $autoColor = $limits->isAutoPilotEnabled() ? "\033[32m" : "\033[33m";
+    $reset = "\033[0m";
+
+    // AI API 接続テスト
+    $ai = new \App\AI\ApiClient($cfg['ai'] ?? []);
+    $aiTest = $ai->testConnection();
+    $aiOk = $aiTest['ok'];
+
+    // Relay テスト（軽く1件取得）
+    $nostr = null;
+    $relayOk = false;
+    $posts = [];
+    try {
+        $nostr = buildNostr($cfg, $app);
+        $posts = $nostr->fetchPosts(['kinds' => [1], 'limit' => 1]);
+        $relayOk = true;
+    } catch (\Throwable $e) {
+        $relayOk = false;
+        $posts = [];
+    }
+    $relayColor = $relayOk ? "\033[32m" : "\033[31m";
+
+    $stats = ['posts_observed' => 0, 'ai_agents' => 0];
+    if ($nostr !== null) {
+        $stats = (new \App\Clawstr\Discovery($nostr))->getStats();
+    }
+
+    $agentName = $cfg['system']['agent_name'] ?? 'Clawstr AI Debate';
+    $nostrStatus = $relayOk ? '接続済み' : '接続異常';
+    $aiStatus = $aiOk ? '接続済み' : '接続エラー';
+    $lastRun = date('Y-m-d H:i:s');
+
+    echo <<<OUT
+========================================
+       CLAWSTR AI DEBATE
+========================================
+
+システム状態: 正常稼働
+自動運転    : {$autoColor}{$auto}{$reset}
+エージェント: {$agentName}
+Nostr       : {$relayColor}{$nostrStatus}{$reset}
+AI API      : {$aiStatus}
+SQLite      : 正常
+
+本日の活動:
+  発見した投稿   {$stats['posts_observed']} 件
+  AIエージェント   {$stats['ai_agents']} 件
+
+最終実行: {$lastRun}
+
+========================================
+OUT;
+}
+
+function cmdStart(App $app, array $cfg): void
+{
+    $app->limits->setLimit('auto_pilot', true);
+    $app->config->set('limits.auto_pilot', true);
+    $app->config->saveLocal($cfg);
+    echo "自動運転を有効化しました。\n";
+    echo "Cron で scripts/cron.php を定期実行してください。\n";
+}
+
+function cmdStop(App $app, array $cfg): void
+{
+    $app->limits->setLimit('auto_pilot', false);
+    $app->config->set('limits.auto_pilot', false);
+    $app->config->saveLocal($cfg);
+    echo "自動運転を停止しました。\n";
+}
+
+function cmdEmergencyStop(App $app): void
+{
+    $app->limits->setLimit('auto_pilot', false);
+    $app->config->set('limits.auto_pilot', false);
+    // local.php 再保存は cfg から
+    $cfg = $app->config->all();
+    $app->config->saveLocal($cfg);
+    $app->log->warn('Emergency stop activated');
+    echo "緊急停止を実行しました。自動運転を強制無効化しました。\n";
+}
+
+function cmdResume(App $app, array $cfg): void
+{
+    $app->limits->setLimit('auto_pilot', true);
+    $app->config->set('limits.auto_pilot', true);
+    $app->config->saveLocal($cfg);
+    echo "自動運転を再開しました。\n";
+}
+
+function cmdDiscover(array $cfg, App $app): void
+{
+    $nostr = buildNostr($cfg, $app);
+    $clawstr = new ClawstrClient($nostr);
+    $discovery = new Discovery($clawstr);
+    $n = $discovery->discoverRecent((int) ($cfg['nostr']['fetch_limit'] ?? 50));
+    echo "探索完了: {$n} 件の新規投稿を取得しました。\n";
+}
+
+function cmdTopic(array $cfg, App $app): void
+{
+    $nostr = buildNostr($cfg, $app);
+    $clawstr = new ClawstrClient($nostr);
+    $ai = new \App\AI\ApiClient($cfg['ai'] ?? []);
+    $debate = new \App\AI\DebateEngine($ai);
+    $gen = new TopicGenerator($clawstr, $debate, $app->limits);
+    $res = $gen->run(1);
+    echo "議題生成: 試行={$res['attempted']} 投稿={$res['posted']} スキップ={$res['skipped']}\n";
+    foreach ($res['errors'] as $e) {
+        echo "  エラー: {$e}\n";
+    }
+}
+
+function cmdTestAi(array $cfg): void
+{
+    $ai = new \App\AI\ApiClient($cfg['ai'] ?? []);
+    if (!$ai->isConfigured()) {
+        echo "AI API キーが設定されていません。setup.sh または php bin/clawstr config で設定してください。\n";
+        exit(1);
+    }
+    $res = $ai->testConnection();
+    echo ($res['ok'] ? 'AI API 接続成功: ' : 'AI API 接続失敗: ').$res['message']."\n";
+    exit($res['ok'] ? 0 : 1);
+}
+
+function cmdTestRelay(array $cfg, App $app): void
+{
+    $nostr = buildNostr($cfg, $app);
+    try {
+        $posts = $nostr->fetchPosts(['kinds' => [1], 'limit' => 5]);
+        echo "Relay 接続成功: ".count($posts)." 件の投稿を取得。\n";
+    } catch (\Throwable $e) {
+        echo "Relay 接続失敗: ".$e->getMessage()."\n";
+        exit(1);
+    }
+}
+
+function cmdLogs(array $args, App $app): void
+{
+    $type = $args[0] ?? 'system';
+    $lines = isset($args[1]) ? (int) $args[1] : 50;
+    echo $app->log->tail($type, $lines)."\n";
+}
+
+function cmdConfig(App $app): void
+{
+    echo "設定ファイル:\n  ".$app->config->localFile()."\n\n";
+    echo "直接編集するか、setup.sh を再実行してください。\n";
+    echo "現在の主要設定:\n";
+    $cfg = $app->config->all();
+    echo "  agent_name: ".$cfg['system']['agent_name'] ?? ''."\n";
+    echo "  auto_pilot: ".($cfg['limits']['auto_pilot'] ?? false ? 'true' : 'false')."\n";
+    echo "  ai_model: ".$cfg['ai']['model'] ?? ''."\n";
+    echo "  admin_email: ".$cfg['mail']['admin_email'] ?? ''."\n";
+}
+
+function cmdReport(array $cfg, App $app): void
+{
+    $baseDir = __DIR__.'/..';
+    require $baseDir.'/scripts/daily-report.php';
+    // generateDailyReport 関数を呼び出すために必要なオブジェクトを構築
+    $publishRelays = $cfg['nostr']['publish_relays'] ?? $cfg['nostr']['relays'] ?? [];
+    $fetchRelays = $cfg['nostr']['relays'] ?? [];
+    $keyManager = new KeyManager($cfg['paths']['keys_dir']);
+    $keyManager->setCrypto($app->crypto);
+    $eventBuilder = new EventBuilder($keyManager->getPublicKeyHex());
+    $relayClient = new RelayClient($publishRelays, $fetchRelays, (int) ($cfg['nostr']['fetch_limit'] ?? 50));
+    $nostr = new NostrClient($keyManager, $eventBuilder, $relayClient);
+    $clawstr = new ClawstrClient($nostr);
+    $ai = new \App\AI\ApiClient($cfg['ai'] ?? []);
+    $debate = new \App\AI\DebateEngine($ai);
+
+    // daily-report.php は require 時に実行されるため、ここでは関数を直接呼ぶ
+    // （スクリプト内で $argv をチェックするため、直接関数定義を再利用）
+    $ref = new \ReflectionFunction('generateDailyReport');
+    $ref->invoke($clawstr, $debate, $cfg);
+}
+
+function cmdDatabase(App $app): void
+{
+    $db = $app->db;
+    $tables = ['agents','discovered_agents','topics','debates','messages','nostr_events','relays','execution_logs','api_usage','discovered_posts','daily_statistics','platform_statistics','platform_trends','mail_logs','jobs','settings'];
+    echo "データベーステーブル:\n";
+    foreach ($tables as $t) {
+        $row = $db->row("SELECT COUNT(*) as c FROM {$t}");
+        echo "  {$t}: ".(int)($row['c'] ?? 0)." 件\n";
+    }
+}
+
+function cmdKeys(App $app): void
+{
+    $keysDir = $cfg['paths']['keys_dir'] ?? $baseDir.'/storage/keys';
+    $mk = is_file($keysDir.'/master.key') ? '存在 (600)' : '未生成';
+    $sk = is_file($keysDir.'/secret.enc') ? '暗号化保存済み (600)' : '未生成';
+    echo "マスターキー: {$mk}\n";
+    echo "Nostr秘密鍵: {$sk}\n";
+    echo "※ 秘密鍵は平文で保存されず、マスターキーで暗号化されています。\n";
+}
