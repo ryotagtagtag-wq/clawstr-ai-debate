@@ -182,7 +182,7 @@ function cmdStatus(App $app, array $cfg): void
     $stats = ['posts_observed' => 0, 'ai_agents' => 0];
     if ($nostr !== null) {
         $filter = new \App\Clawstr\ClawstrContentFilter($app->log);
-        $stats = (new \App\Clawstr\Discovery($nostr, $filter))->getStats();
+        $stats = (new \App\Clawstr\Discovery(new \App\Clawstr\ClawstrClient($nostr), $filter))->getStats();
     }
 
     $agentName = $cfg['system']['agent_name'] ?? 'Clawstr AI Debate';
