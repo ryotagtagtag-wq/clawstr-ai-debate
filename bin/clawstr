@@ -35,6 +35,23 @@ $app = App::init($baseDir);
 $cfg = $app->config->all();
 $log = $app->log;
 
+// -d / --debug フラグの解析
+$debug = false;
+$filteredArgv = [];
+foreach ($argv as $arg) {
+    if ($arg === '-d' || $arg === '--debug') {
+        $debug = true;
+    } else {
+        $filteredArgv[] = $arg;
+    }
+}
+$argv = $filteredArgv;
+
+if ($debug) {
+    $app->config->set('system.debug', true);
+    $app->log->debug('デバッグモードを有効化しました');
+}
+
 function buildNostr(array $cfg, App $app): NostrClient
 {
     $publishRelays = $cfg['nostr']['publish_relays'] ?? $cfg['nostr']['relays'] ?? [];

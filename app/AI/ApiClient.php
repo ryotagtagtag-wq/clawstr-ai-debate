@@ -146,6 +146,10 @@ class ApiClient
             return ['ok' => false, 'error' => 'JSON encode failed'];
         }
 
+        if (App::instance()->config->get('system.debug')) {
+            App::instance()->log->debug('AI Request: '.$json);
+        }
+
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_POST, true);
@@ -158,9 +162,15 @@ class ApiClient
             'Authorization: Bearer '.$this->apiKey,
         ]);
         curl_setopt($ch, CURLOPT_HEADER, false);
-        curl_setopt($ch, CURLOPT_FAILONERROR, false);
 
         $body = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_reset($ch);
+
+        if (App::instance()->config->get('system.debug')) {
+            App::instance()->log->debug('AI Response (HTTP '.$httpCode.'): '.($body ?? '(empty)'));
+        }
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $err = curl_error($ch);
         curl_reset($ch);

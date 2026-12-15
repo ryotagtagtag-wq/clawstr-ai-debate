@@ -48,6 +48,10 @@ class RelayClient
     {
         $message = new EventMessage($event);
 
+        if (App::instance()->config->get('system.debug')) {
+            App::instance()->log->debug('Nostr publish request: eventId='.$event->getId().' kind='.$event->getKind().' relays='.count($this->publishRelays));
+        }
+
         $relays = [];
         foreach ($this->publishRelays as $url) {
             $relays[] = new Relay($url);
@@ -75,6 +79,9 @@ class RelayClient
             }
         }
         $this->log->nostr(sprintf('Published event %s to %d/%d relays', $event->getId(), $ok, count($this->publishRelays)));
+        if (App::instance()->config->get('system.debug')) {
+            App::instance()->log->debug('Nostr publish result: eventId='.$event->getId().' okRelays='.$ok.' totalRelays='.count($this->publishRelays));
+        }
         return $ok;
     }
 
@@ -128,6 +135,10 @@ class RelayClient
 
         $subscription = new Subscription();
         $requestMessage = new RequestMessage($subscription->getId(), [$filter]);
+
+        if (App::instance()->config->get('system.debug')) {
+            App::instance()->log->debug('Nostr fetch request: relay='.$relayUrl.' filter='.json_encode($filterOptions, JSON_UNESCAPED_UNICODE));
+        }
 
         $lastError = '';
         for ($attempt = 1; $attempt <= $this->fetchMaxRetries; $attempt++) {
